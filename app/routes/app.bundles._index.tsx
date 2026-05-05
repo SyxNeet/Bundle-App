@@ -4,6 +4,7 @@ import {
   useNavigate,
   useSearchParams,
   useFetcher,
+  useNavigation,
 } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { authenticate } from "../shopify.server";
@@ -13,8 +14,12 @@ import type { Bundle, BundleProduct } from "@prisma/client";
 
 type BundleWithProducts = Bundle & { products: BundleProduct[] };
 
+interface BundleInventory {
+  [shopifyProductId: string]: number | null;
+}
+
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  await authenticate.admin(request);
+  const { admin } = await authenticate.admin(request);
 
   const url = new URL(request.url);
   const search = url.searchParams.get("search") || "";
@@ -42,12 +47,43 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     prisma.bundle.count({ where }),
   ]);
 
+  const inventory: BundleInventory = {};
+
+  const allProductIds = [
+    ...new Set(bundles.flatMap((b) => b.products.map((p) => p.shopifyProductId))),
+  ];
+
+  if (allProductIds.length > 0) {
+    try {
+      const response = await admin.graphql(
+        `query getInventory($ids: [ID!]!) {
+          nodes(ids: $ids) {
+            ... on Product {
+              id
+              totalInventory
+            }
+          }
+        }`,
+        { variables: { ids: allProductIds } },
+      );
+      const json = await response.json();
+      for (const node of json.data?.nodes ?? []) {
+        if (node?.id) {
+          inventory[node.id] = node.totalInventory ?? null;
+        }
+      }
+    } catch {
+      // Inventory data unavailable — column will show "--"
+    }
+  }
+
   return {
     bundles,
     total,
     page,
     pageSize,
     search,
+    inventory,
     hasNextPage: page * pageSize < total,
     hasPreviousPage: page > 1,
   };
@@ -60,7 +96,10 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   const intent = formData.get("intent");
 
   if (intent === "delete") {
-    const id = formData.get("id") as string;
+    const id = formData.get("id");
+    if (typeof id !== "string" || !id) {
+      return { ok: false, error: "Invalid bundle ID" };
+    }
     await prisma.bundle.delete({ where: { id } });
     return { ok: true };
   }
@@ -85,6 +124,16 @@ function calculateBundlePrice(bundle: BundleWithProducts): number {
   }
 }
 
+function getBundleInventory(
+  bundle: BundleWithProducts,
+  inventory: BundleInventory,
+): string {
+  const counts = bundle.products.map((p) => inventory[p.shopifyProductId]);
+  if (counts.every((c) => c == null)) return "--";
+  const total = counts.reduce<number>((sum, c) => sum + (c ?? 0), 0);
+  return `${total.toLocaleString()} in stock`;
+}
+
 function getStatusBadge(status: string) {
   switch (status) {
     case "active":
@@ -105,10 +154,12 @@ export default function BundlesPage() {
     page,
     pageSize,
     search,
+    inventory,
     hasNextPage,
     hasPreviousPage,
   } = useLoaderData<typeof loader>();
   const navigate = useNavigate();
+  const navigation = useNavigation();
   const [searchParams, setSearchParams] = useSearchParams();
   const fetcher = useFetcher();
   const shopify = useAppBridge();
@@ -122,6 +173,7 @@ export default function BundlesPage() {
     null,
   );
 
+  const isLoading = navigation.state === "loading";
   const startResult = (page - 1) * pageSize + 1;
   const endResult = Math.min(page * pageSize, total);
 
@@ -178,26 +230,43 @@ export default function BundlesPage() {
 
       {/* Search */}
       <s-section accessibilityLabel="Search bundles">
-        <s-stack direction="inline" gap="small" alignItems="end">
-          <s-box inlineSize="100%">
-            <s-text-field
-              label="Search"
-              labelAccessibilityVisibility="exclusive"
-              placeholder="Search bundles by name, ID, or tag..."
-              icon="search"
-              value={searchValue}
-              onInput={(e) => {
-                setSearchValue((e.currentTarget as unknown as { value: string }).value);
-              }}
-            />
-          </s-box>
-          <s-button variant="secondary" onClick={handleSearch}>
-            Search
-          </s-button>
-        </s-stack>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleSearch();
+          }}
+        >
+          <s-stack direction="inline" gap="small" alignItems="end">
+            <s-box inlineSize="100%">
+              <s-text-field
+                label="Search"
+                labelAccessibilityVisibility="exclusive"
+                placeholder="Search bundles by name, ID, or tag..."
+                icon="search"
+                value={searchValue}
+                onInput={(e: Event) => {
+                  setSearchValue(
+                    (e.currentTarget as unknown as { value: string }).value,
+                  );
+                }}
+              />
+            </s-box>
+            <s-button variant="secondary" type="submit">
+              Search
+            </s-button>
+          </s-stack>
+        </form>
       </s-section>
 
-      {bundles.length === 0 ? (
+      {isLoading ? (
+        <s-section accessibilityLabel="Loading">
+          <s-box padding="large-400">
+            <s-stack direction="block" gap="base" alignItems="center">
+              <s-spinner size="large" accessibilityLabel="Loading bundles" />
+            </s-stack>
+          </s-box>
+        </s-section>
+      ) : bundles.length === 0 ? (
         <s-section accessibilityLabel="Empty state">
           <s-grid gap="base" justifyItems="center" paddingBlock="large-400">
             <s-grid justifyItems="center" maxInlineSize="450px" gap="base">
@@ -229,6 +298,7 @@ export default function BundlesPage() {
               <s-table-header listSlot="primary">Bundle Name</s-table-header>
               <s-table-header listSlot="secondary">Status</s-table-header>
               <s-table-header>Products</s-table-header>
+              <s-table-header>Inventory</s-table-header>
               <s-table-header format="currency">Price</s-table-header>
               <s-table-header>Actions</s-table-header>
             </s-table-header-row>
@@ -273,6 +343,12 @@ export default function BundlesPage() {
 
                   <s-table-cell>
                     <s-text>{bundle.products.length} items</s-text>
+                  </s-table-cell>
+
+                  <s-table-cell>
+                    <s-text>
+                      {getBundleInventory(bundle, inventory)}
+                    </s-text>
                   </s-table-cell>
 
                   <s-table-cell>

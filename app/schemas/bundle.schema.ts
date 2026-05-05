@@ -54,7 +54,7 @@ export const bundleFormSchema = z
     discountType: z.enum(["percentage", "fixed", "setPrice"]),
     discountValue: z
       .number({ error: "Discount value is required" })
-      .positive("Discount value must be greater than 0"),
+      .nonnegative("Discount value cannot be negative"),
     status: z.boolean().default(false),
     startDate: z
       .string()

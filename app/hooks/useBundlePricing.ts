@@ -25,7 +25,7 @@ export function useBundlePricing({
       case "fixed":
         return val;
       case "setPrice":
-        return totalProductValue - val;
+        return Math.max(0, totalProductValue - val);
       default:
         return 0;
     }

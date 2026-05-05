@@ -27,11 +27,16 @@ export function BundlePricingSection({
             label="Discount Type"
             name="discountType"
             onChange={(e: Event) => {
-              const values = (e.currentTarget as unknown as { values: string[] }).values;
+              const values = (
+                e.currentTarget as unknown as { values: string[] }
+              ).values;
               if (values?.[0]) onDiscountTypeChange(values[0]);
             }}
           >
-            <s-choice value="percentage" selected={discountType === "percentage"}>
+            <s-choice
+              value="percentage"
+              selected={discountType === "percentage"}
+            >
               Percentage
             </s-choice>
             <s-choice value="fixed" selected={discountType === "fixed"}>
@@ -66,14 +71,10 @@ export function BundlePricingSection({
             <s-heading>SUMMARY</s-heading>
             <s-stack direction="inline" justifyContent="space-between">
               <s-text color="subdued">Total Product Value</s-text>
-              <s-text color="subdued">
-                <s>{totalProductValue.toFixed(2)}</s>
-              </s-text>
+              <s-text color="subdued">${totalProductValue.toFixed(2)}</s-text>
             </s-stack>
             <s-stack direction="inline" justifyContent="space-between">
-              <s-text color="subdued">
-                Bundle Discount ({discountLabel})
-              </s-text>
+              <s-text color="subdued">Bundle Discount ({discountLabel})</s-text>
               <s-text tone="critical">-${discountAmount.toFixed(2)}</s-text>
             </s-stack>
             <s-divider />

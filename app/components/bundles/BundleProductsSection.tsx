@@ -5,7 +5,6 @@ interface BundleProductsSectionProps {
   products: SelectedProduct[];
   onProductsChange: React.Dispatch<React.SetStateAction<SelectedProduct[]>>;
   error: string;
-  onErrorChange: (error: string) => void;
   onBrowse: () => void;
 }
 
@@ -81,23 +80,23 @@ export function BundleProductsSection({
 
                 <s-stack direction="inline" gap="small" alignItems="center">
                   {product.variants.length > 1 && (
-                    <select
+                    <s-select
+                      label="Variant"
+                      labelAccessibilityVisibility="exclusive"
                       value={product.shopifyVariantId}
-                      onChange={(e) =>
-                        handleVariantChange(index, e.target.value)
-                      }
-                      style={{
-                        padding: "6px 8px",
-                        borderRadius: "8px",
-                        border: "1px solid #c9cccf",
+                      onChange={(e: Event) => {
+                        const value = (
+                          e.currentTarget as unknown as { value: string }
+                        ).value;
+                        handleVariantChange(index, value);
                       }}
                     >
                       {product.variants.map((v) => (
-                        <option key={v.id} value={v.id}>
+                        <s-option key={v.id} value={v.id}>
                           {v.title}
-                        </option>
+                        </s-option>
                       ))}
-                    </select>
+                    </s-select>
                   )}
                   <s-text>${product.price.toFixed(2)}</s-text>
                   <s-button
