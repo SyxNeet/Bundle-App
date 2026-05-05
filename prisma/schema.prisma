@@ -1,0 +1,63 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../node_modules/.prisma/client"
+}
+
+// Note that some adapters may set a maximum length for the String type by default, please ensure your strings are long
+// enough when changing adapters.
+// See https://www.prisma.io/docs/orm/reference/prisma-schema-reference#string for more information
+datasource db {
+  provider = "sqlite"
+}
+
+model Session {
+  id            String    @id
+  shop          String
+  state         String
+  isOnline      Boolean   @default(false)
+  scope         String?
+  expires       DateTime?
+  accessToken   String
+  userId        BigInt?
+  firstName     String?
+  lastName      String?
+  email         String?
+  accountOwner  Boolean   @default(false)
+  locale        String?
+  collaborator  Boolean?  @default(false)
+  emailVerified Boolean?  @default(false)
+  refreshToken        String?
+  refreshTokenExpires DateTime?
+}
+
+model Bundle {
+  id            String          @id @default(cuid())
+  title         String
+  internalRef   String?
+  tags          String?
+  description   String?
+  discountType  String
+  discountValue Float
+  status        String          @default("draft")
+  startDate     DateTime?
+  endDate       DateTime?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  products      BundleProduct[]
+}
+
+model BundleProduct {
+  id               String @id @default(cuid())
+  bundleId         String
+  shopifyProductId String
+  shopifyVariantId String
+  title            String
+  sku              String?
+  price            Float
+  imageUrl         String?
+  position         Int
+  bundle           Bundle @relation(fields: [bundleId], references: [id], onDelete: Cascade)
+}
