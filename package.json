@@ -17,7 +17,9 @@
     "prisma": "prisma",
     "graphql-codegen": "graphql-codegen",
     "vite": "vite",
-    "typecheck": "react-router typegen && tsc --noEmit"
+    "typecheck": "react-router typegen && tsc --noEmit",
+    "build:theme": "npm run build --workspace=theme-extensions/bundle-display",
+    "watch:theme": "npm run watch --workspace=theme-extensions/bundle-display"
   },
   "type": "module",
   "engines": {
@@ -66,7 +68,8 @@
     "vite": "^6.3.6"
   },
   "workspaces": [
-    "extensions/*"
+    "extensions/*",
+    "theme-extensions/*"
   ],
   "trustedDependencies": [
     "@shopify/plugin-cloudflare"

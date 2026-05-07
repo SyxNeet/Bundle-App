@@ -1,0 +1,13 @@
+{
+  "bundle": {
+    "price_label": "BUNDLE PRICE",
+    "save": "SAVE",
+    "included_title": "INCLUDED IN THIS BUNDLE",
+    "items_count": "{{ count }} Items",
+    "in_stock": "In Stock",
+    "add_to_cart": "Add to Cart",
+    "adding": "Adding...",
+    "added": "Added to Cart ✓",
+    "error": "Error — Try Again"
+  }
+}

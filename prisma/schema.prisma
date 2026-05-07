@@ -33,8 +33,19 @@ model Session {
   refreshTokenExpires DateTime?
 }
 
+model Shop {
+  id              String   @id @default(cuid())
+  shop            String   @unique
+  discountAppId   String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @default(now()) @updatedAt
+  bundles         Bundle[]
+}
+
 model Bundle {
   id            String          @id @default(cuid())
+  shopId        String
+  shop          Shop            @relation(fields: [shopId], references: [id])
   title         String
   internalRef   String?
   tags          String?
@@ -46,7 +57,10 @@ model Bundle {
   endDate       DateTime?
   createdAt     DateTime        @default(now())
   updatedAt     DateTime        @updatedAt
+  deletedAt     DateTime?
   products      BundleProduct[]
+
+  @@index([shopId])
 }
 
 model BundleProduct {
@@ -58,6 +72,10 @@ model BundleProduct {
   sku              String?
   price            Float
   imageUrl         String?
+  quantity         Int     @default(1)
   position         Int
-  bundle           Bundle @relation(fields: [bundleId], references: [id], onDelete: Cascade)
+  bundle           Bundle  @relation(fields: [bundleId], references: [id], onDelete: Cascade)
+
+  @@index([bundleId])
+  @@index([shopifyProductId])
 }

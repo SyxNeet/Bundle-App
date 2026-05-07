@@ -2,6 +2,9 @@ import type { LoaderFunctionArgs, ActionFunctionArgs } from "react-router";
 import { useLoaderData } from "react-router";
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
+import { getShopId } from "../utils/shop.server";
+import { syncBundleMetafields, removeBundleFromMetafields } from "../utils/metafield-sync.server";
+import { ensureAutomaticDiscountExists } from "../utils/discount.server";
 import {
   bundleFormSchema,
   flattenZodErrors,
@@ -16,10 +19,11 @@ function formatDate(date: Date | string | null): string {
 }
 
 export const loader = async ({ request, params }: LoaderFunctionArgs) => {
-  const { admin } = await authenticate.admin(request);
+  const { admin, session } = await authenticate.admin(request);
+  const shopId = await getShopId(session);
 
-  const bundle = await prisma.bundle.findUnique({
-    where: { id: params.id },
+  const bundle = await prisma.bundle.findFirst({
+    where: { id: params.id, shopId, deletedAt: null },
     include: { products: { orderBy: { position: "asc" } } },
   });
 
@@ -94,7 +98,8 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
 };
 
 export const action = async ({ request, params }: ActionFunctionArgs) => {
-  await authenticate.admin(request);
+  const { admin, session } = await authenticate.admin(request);
+  const shopId = await getShopId(session);
 
   const formData = await request.formData();
   const rawStr = formData.get("data");
@@ -115,10 +120,21 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
 
   const data = result.data;
 
+  const bundleId = params.id;
+  if (!bundleId) return { errors: { _form: "Missing bundle ID" } };
+
+  const existing = await prisma.bundle.findFirst({
+    where: { id: bundleId, shopId, deletedAt: null },
+    include: { products: { select: { shopifyProductId: true } } },
+  });
+  if (!existing) return { errors: { _form: "Bundle not found" } };
+
+  const oldProductIds = [...new Set(existing.products.map((p) => p.shopifyProductId))];
+
   await prisma.$transaction([
-    prisma.bundleProduct.deleteMany({ where: { bundleId: params.id } }),
+    prisma.bundleProduct.deleteMany({ where: { bundleId: existing.id } }),
     prisma.bundle.update({
-      where: { id: params.id },
+      where: { id: existing.id },
       data: {
         title: data.title,
         internalRef: data.internalRef || null,
@@ -144,7 +160,26 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
     }),
   ]);
 
-  return { success: true };
+  let warning: string | null = null;
+  try {
+    const newProductIds = new Set(data.products.map((p) => p.shopifyProductId));
+    const removedIds = oldProductIds.filter((id) => !newProductIds.has(id));
+    if (removedIds.length > 0) {
+      await removeBundleFromMetafields(admin, bundleId, removedIds);
+    }
+    await syncBundleMetafields(admin, bundleId);
+  } catch (e) {
+    console.error("Metafield sync failed:", e);
+    warning = "Bundle saved but storefront sync failed. Please re-save.";
+  }
+
+  try {
+    await ensureAutomaticDiscountExists(admin, shopId);
+  } catch (e) {
+    console.error("Automatic discount setup failed:", e);
+  }
+
+  return { success: true, warning };
 };
 
 export default function EditBundlePage() {

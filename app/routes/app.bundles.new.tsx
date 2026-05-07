@@ -3,11 +3,15 @@ import { useNavigate } from "react-router";
 import { useCallback } from "react";
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
+import { getShopId } from "../utils/shop.server";
+import { syncBundleMetafields } from "../utils/metafield-sync.server";
+import { ensureAutomaticDiscountExists } from "../utils/discount.server";
 import { bundleFormSchema, flattenZodErrors } from "../schemas/bundle.schema";
 import { BundleForm } from "../components/bundles/BundleForm";
 
 export const action = async ({ request }: ActionFunctionArgs) => {
-  await authenticate.admin(request);
+  const { admin, session } = await authenticate.admin(request);
+  const shopId = await getShopId(session);
 
   const formData = await request.formData();
   const rawStr = formData.get("data");
@@ -30,6 +34,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 
   const bundle = await prisma.bundle.create({
     data: {
+      shopId,
       title: data.title,
       internalRef: data.internalRef || null,
       tags: data.tags || null,
@@ -53,7 +58,21 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     },
   });
 
-  return { success: true, bundleId: bundle.id };
+  let warning: string | null = null;
+  try {
+    await syncBundleMetafields(admin, bundle.id);
+  } catch (e) {
+    console.error("Metafield sync failed:", e);
+    warning = "Bundle saved but storefront sync failed. Please re-save.";
+  }
+
+  try {
+    await ensureAutomaticDiscountExists(admin, shopId);
+  } catch (e) {
+    console.error("Automatic discount setup failed:", e);
+  }
+
+  return { success: true, bundleId: bundle.id, warning };
 };
 
 export default function CreateBundlePage() {

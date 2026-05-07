@@ -9,6 +9,8 @@ import {
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
+import { getShopId } from "../utils/shop.server";
+import { removeBundleFromMetafields } from "../utils/metafield-sync.server";
 import { useState, useEffect, useCallback, useRef } from "react";
 import type { Bundle, BundleProduct } from "@prisma/client";
 
@@ -19,22 +21,27 @@ interface BundleInventory {
 }
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  const { admin } = await authenticate.admin(request);
+  const { admin, session } = await authenticate.admin(request);
+  const shopId = await getShopId(session);
 
   const url = new URL(request.url);
   const search = url.searchParams.get("search") || "";
   const page = parseInt(url.searchParams.get("page") || "1");
   const pageSize = 5;
 
-  const where = search
-    ? {
-        OR: [
-          { title: { contains: search } },
-          { internalRef: { contains: search } },
-          { tags: { contains: search } },
-        ],
-      }
-    : {};
+  const where = {
+    shopId,
+    deletedAt: null,
+    ...(search
+      ? {
+          OR: [
+            { title: { contains: search } },
+            { internalRef: { contains: search } },
+            { tags: { contains: search } },
+          ],
+        }
+      : {}),
+  };
 
   const [bundles, total] = await Promise.all([
     prisma.bundle.findMany({
@@ -90,7 +97,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
-  await authenticate.admin(request);
+  const { admin, session } = await authenticate.admin(request);
+  const shopId = await getShopId(session);
 
   const formData = await request.formData();
   const intent = formData.get("intent");
@@ -100,7 +108,25 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     if (typeof id !== "string" || !id) {
       return { ok: false, error: "Invalid bundle ID" };
     }
-    await prisma.bundle.delete({ where: { id } });
+    const bundle = await prisma.bundle.findFirst({
+      where: { id, shopId, deletedAt: null },
+      include: { products: { select: { shopifyProductId: true } } },
+    });
+    if (!bundle) return { ok: false, error: "Bundle not found" };
+
+    const productIds = [...new Set(bundle.products.map((p) => p.shopifyProductId))];
+
+    await prisma.bundle.update({
+      where: { id },
+      data: { deletedAt: new Date() },
+    });
+
+    try {
+      await removeBundleFromMetafields(admin, id, productIds);
+    } catch (e) {
+      console.error("Metafield cleanup failed:", e);
+    }
+
     return { ok: true };
   }
 

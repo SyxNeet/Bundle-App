@@ -1,0 +1,54 @@
+{% comment %}  Load file CSS. Shopify chuyển thành <link href="cdn.shopify.com/.../bundle-block.css">. {% endcomment %}
+{{ 'bundle-block.css' | asset_url | stylesheet_tag }}
+{% comment %}
+Tạo 1 div rỗng. Preact sẽ render component vào đây (giống React's root.render()).
+ {% endcomment %}
+<div id="bundle-root"></div>
+
+{% comment %}
+Đây chính là "data injection" giống proxy page, nhưng dùng Liquid thay vì template literal:
+Proxy page (server-side JS):
+  var bundleItems = ${JSON.stringify(cartItems)};
+Liquid template (Shopify render):
+  window.bundleData = { bundles: {{ metafield | json }} };
+
+Cùng mục đích: nhét data vào biến JS để code client đọc được. {% endcomment %}
+<script>
+  window.bundleData = {
+  bundles: {{ product.metafields.bundles.data.value | json }},
+  //        Liquid đọc metafield "bundles/data" từ product đang xem
+  //        và chuyển thành JSON
+  accentColor: {{ block.settings.accent_color | json }},
+  //             Merchant chọn màu trong theme editor
+  maxBundles: {{ block.settings.max_bundles }}
+  //            Merchant chọn số bundle tối đa hiển thị
+};
+</script>
+{% comment %}
+ → Load file JS (Preact app). defer = chờ HTML parse xong rồi mới chạy.
+  {% endcomment %}
+<script src="{{ 'bundle-block.js' | asset_url }}" defer></script>
+
+{% schema %}
+{
+  "name": "Bundle Display",
+  "target": "section",
+  "settings": [
+    {
+      "type": "color",
+      "id": "accent_color",
+      "label": "Accent Color",
+      "default": "#22c55e"
+    },
+    {
+      "type": "range",
+      "id": "max_bundles",
+      "label": "Max bundles to show",
+      "min": 1,
+      "max": 10,
+      "step": 1,
+      "default": 3
+    }
+  ]
+}
+{% endschema %}
